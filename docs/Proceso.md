@@ -732,3 +732,435 @@ sequenceDiagram
     R-->>DP: Top p mediciones >= umbral
     DP-->>U: Resultado final
 ```
+## 9. `fusionar`
+
+```scala
+def fusionar(i1: Indice, i2: Indice): Indice = {
+  i2.foldLeft(i1) {
+    case (acc, (fragmento, doc)) =>
+      acc.updated(fragmento, acc.getOrElse(fragmento, Set.empty[Int]) ++ doc)
+  }
+}
+```
+
+`fusionar` recibe dos índices invertidos y devuelve un único índice que contiene
+las asociaciones de ambos. Cada clave del mapa es un fragmento y su valor es
+el conjunto de posiciones de los documentos donde aparece.
+
+La función utiliza `foldLeft` sobre las entradas de `i2`, tomando `i1` como
+acumulador inicial. En cada paso se procesa una pareja `(fragmento, doc)`:
+
+1. Se consulta `acc.getOrElse(fragmento, Set.empty[Int])` para obtener el
+   conjunto que ya estaba asociado al fragmento. Si la clave no existe, se
+   utiliza el conjunto vacío.
+2. Se une ese conjunto con `doc` mediante `++`. Como los valores son conjuntos,
+   no se duplican posiciones.
+3. `updated` genera un nuevo mapa con la asociación actualizada. El mapa
+   anterior no se modifica.
+4. El nuevo mapa se convierte en el acumulador del siguiente paso.
+
+Al terminar el recorrido de `i2`, el acumulador contiene todas las claves de
+ambos índices. Si un fragmento aparece en los dos, su conjunto contiene la
+unión de las posiciones; si aparece en uno solo, conserva las posiciones de
+ese índice.
+
+### Ejemplo de ejecución y acumulador
+
+Sean:
+
+```scala
+val g = Vector("a", "b")
+val h = Vector("c", "d")
+val i1: Indice = Map(g -> Set(0), h -> Set(1))
+val i2: Indice = Map(g -> Set(2))
+```
+
+El `foldLeft` comienza con `acc = i1`. La única entrada de `i2` es
+`(g, Set(2))`:
+
+| Paso | Acumulador antes | Entrada de `i2` | Operación | Acumulador después |
+|---|---|---|---|---|
+| Inicial | — | — | Se toma `i1` | `{g -> {0}, h -> {1}}` |
+| 1 | `{g -> {0}, h -> {1}}` | `g -> {2}` | `{0} ++ {2}` y `updated` | `{g -> {0,2}, h -> {1}}` |
+
+El resultado es:
+
+```scala
+Map(g -> Set(0, 2), h -> Set(1))
+```
+
+### Diagrama del proceso
+
+```mermaid
+flowchart TD
+    A[Inicio: fusionar i1 i2] --> B[foldLeft inicia con acc = i1]
+    B --> C{Quedan entradas en i2?}
+    C -- Sí --> D[Leer fragmento y conjunto de documentos]
+    D --> E[Obtener conjunto actual con getOrElse]
+    E --> F[Unir conjuntos con ++]
+    F --> G[Crear nuevo mapa con updated]
+    G --> C
+    C -- No --> H[Devolver el acumulador]
+```
+
+`foldLeft` recorre las entradas de `i2` de forma secuencial; no crea llamadas
+recursivas explícitas en el código. Su acumulador representa el mapa parcial
+construido hasta el momento.
+
+---
+
+## 10. `indiceInvertidoPar`
+
+```scala
+def indiceInvertidoPar(hs: Vector[Huella]): Indice = {
+  val s = hs.size
+  if (s <= 1) indiceInvertido(hs)
+  else {
+    val (izq, der) = hs.splitAt(s / 2)
+    val (i1, i2) = parallel(indiceInvertido(izq), indiceInvertido(der))
+    val fixi2 = i2.map {
+      case (fragmento, doc) => (fragmento, doc.map(_ + s / 2))
+    }
+    fusionar(i1, fixi2)
+  }
+}
+```
+
+`indiceInvertidoPar` construye el índice invertido de un vector de huellas
+utilizando paralelismo de datos. La idea consiste en dividir el vector en dos
+mitades, construir el índice de cada mitad en paralelo y fusionar ambos
+resultados.
+
+El parámetro `hs` contiene una huella por documento. Las posiciones guardadas
+en el índice deben corresponder a las posiciones de los documentos en el
+vector original, no a las posiciones locales de cada mitad.
+
+### Explicación paso a paso
+
+1. Se calcula `s = hs.size`, que es la cantidad total de huellas.
+2. Si `s <= 1`, no vale la pena dividir el vector. Se llama directamente a
+   `indiceInvertido(hs)`, que resuelve el caso vacío o unitario.
+3. Si hay más de una huella, `splitAt(s / 2)` separa el vector en `izq` y
+   `der`. La mitad izquierda conserva sus posiciones originales. La mitad
+   derecha comienza localmente desde cero.
+4. `parallel` ejecuta `indiceInvertido(izq)` e
+   `indiceInvertido(der)` en paralelo y devuelve los índices `i1` e `i2`.
+5. Cada posición guardada en `i2` se desplaza sumándole `s / 2`. Esto corrige
+   la numeración local de la mitad derecha para que coincida con el vector
+   completo.
+6. Finalmente, `fusionar(i1, fixi2)` combina las claves y une los conjuntos
+   de posiciones cuando un fragmento aparece en las dos mitades.
+
+### Ejemplo de ejecución
+
+Considérese un vector de cinco huellas:
+
+```scala
+val hs: Vector[Huella] = Vector(
+  Set(Vector("a", "b")),
+  Set(Vector("b", "c")),
+  Set(Vector("a", "b")),
+  Set(Vector("c", "d")),
+  Set(Vector("a", "b"))
+)
+```
+
+Como `s = 5`, se calcula `s / 2 = 2` (división entera). La separación queda:
+
+```scala
+izq = hs.take(2)  // posiciones globales 0 y 1
+der = hs.drop(2)  // posiciones globales 2, 3 y 4
+```
+
+Los índices locales producidos por las dos llamadas son conceptualmente:
+
+```scala
+i1 = Map(
+  Vector("a", "b") -> Set(0),
+  Vector("b", "c") -> Set(1)
+)
+
+i2 = Map(
+  Vector("a", "b") -> Set(0, 2),
+  Vector("c", "d") -> Set(1)
+)
+```
+
+La mitad derecha comienza en la posición global 2. Por eso se suma 2 a cada
+posición de `i2`:
+
+```scala
+fixi2 = Map(
+  Vector("a", "b") -> Set(2, 4),
+  Vector("c", "d") -> Set(3)
+)
+```
+
+Al fusionar, el índice final queda:
+
+```scala
+Map(
+  Vector("a", "b") -> Set(0, 2, 4),
+  Vector("b", "c") -> Set(1),
+  Vector("c", "d") -> Set(3)
+)
+```
+
+### Diagrama de llamados
+
+```mermaid
+flowchart TD
+    A[indiceInvertidoPar hs: 5 huellas] --> B[splitAt 2]
+    B --> C[indiceInvertido izq: posiciones 0,1]
+    B --> D[indiceInvertido der: posiciones locales 0,1,2]
+    C --> E[parallel devuelve i1 e i2]
+    D --> E
+    E --> F[Desplazar posiciones de i2 sumando 2]
+    F --> G[fixi2 con posiciones globales 2,3,4]
+    E --> H[i1]
+    G --> I[fusionar i1 fixi2]
+    H --> I
+    I --> J[Índice del vector completo]
+```
+
+### Pila y terminación de las llamadas
+
+La recursión del algoritmo se produce conceptualmente al dividir el vector
+hasta llegar a subproblemas de tamaño cero o uno. En la implementación, cada
+mitad se resuelve con `indiceInvertido` secuencial; no hay una llamada
+recursiva a `indiceInvertidoPar` dentro de la función. Por tanto, la estructura
+es una división paralela de un único nivel, no un árbol recursivo de llamadas
+a `indiceInvertidoPar`.
+
+El caso `s <= 1` garantiza que los vectores pequeños se resuelvan sin dividir.
+Para `s = 0`, el resultado es el mapa vacío; para `s = 1`, se construye el
+índice de la única huella. Para `s > 1`, las dos mitades cubren todas las
+posiciones del vector original sin solaparse ni dejar posiciones por fuera.
+
+---
+
+## Punto: `detectarConIndicePar`
+
+### Proceso de ejecución de `detectarConIndicePar`
+
+La función `detectarConIndicePar` realiza la detección de documentos similares mediante un índice invertido. Su ejecución combina operaciones paralelas y secuenciales para obtener el ranking final.
+
+La implementación es:
+
+```scala
+def detectarConIndicePar(c: Corpus, k: Int, umbral: Double, p: Int,
+                         corte: Int): Vector[Medicion] = {
+  val hs = huellasPar(c, k)
+  val idx = indiceInvertidoPar(hs)
+  val cand = parejasCandidatas(idx)
+  val ms = similitudesPar(hs, cand, corte)
+  ranking(ms, umbral, p)
+}
+```
+
+### Ejemplo de ejecución
+
+Para explicar el proceso, se utilizará un corpus de tres documentos:
+
+```scala
+val c: Corpus = Vector(
+  ("A", Vector("sol", "luna", "mar")),
+  ("B", Vector("sol", "luna", "cielo")),
+  ("C", Vector("perro", "gato", "pez"))
+)
+```
+
+Se utilizan los siguientes parámetros:
+
+```scala
+k = 2
+umbral = 0.3
+p = 5
+corte = 1
+```
+
+### 1. Cálculo de las huellas
+
+La primera instrucción ejecuta:
+
+```scala
+val hs = huellasPar(c, k)
+```
+
+La función divide el corpus en dos partes:
+
+```scala
+izquierda = Vector(A)
+derecha = Vector(B, C)
+```
+
+Las dos partes se procesan en paralelo mediante `parallel`.
+
+El resultado es:
+
+```scala
+hs = Vector(
+  Set(Vector("sol", "luna"), Vector("luna", "mar")),
+  Set(Vector("sol", "luna"), Vector("luna", "cielo")),
+  Set(Vector("perro", "gato"), Vector("gato", "pez"))
+)
+```
+
+Cada posición del vector corresponde al documento original.
+
+### 2. Construcción del índice invertido
+
+A continuación se ejecuta:
+
+```scala
+val idx = indiceInvertidoPar(hs)
+```
+
+La función divide el vector de huellas en dos partes y construye sus índices en paralelo.
+
+El primer índice corresponde al documento A. El segundo corresponde a los documentos B y C.
+
+Como el índice de la segunda mitad comienza localmente desde cero, sus posiciones se desplazan para conservar los índices originales.
+
+El índice final es:
+
+```scala
+Map(
+  Vector("sol", "luna") -> Set(0, 1),
+  Vector("luna", "mar") -> Set(0),
+  Vector("luna", "cielo") -> Set(1),
+  Vector("perro", "gato") -> Set(2),
+  Vector("gato", "pez") -> Set(2)
+)
+```
+
+El fragmento `Vector("sol", "luna")` aparece en los documentos 0 y 1. Por eso ambos índices quedan asociados a ese fragmento.
+
+### 3. Obtención de parejas candidatas
+
+Después se ejecuta:
+
+```scala
+val cand = parejasCandidatas(idx)
+```
+
+Esta función identifica los documentos que comparten al menos un fragmento.
+
+En el ejemplo, únicamente A y B comparten el fragmento `Vector("sol", "luna")`.
+
+Por tanto:
+
+```scala
+cand = Vector((0, 1))
+```
+
+No se genera ninguna pareja con el documento C porque no comparte fragmentos con los otros documentos.
+
+### 4. Cálculo de similitudes en paralelo
+
+La siguiente instrucción es:
+
+```scala
+val ms = similitudesPar(hs, cand, corte)
+```
+
+La función recibe las huellas y las parejas candidatas.
+
+Como solamente existe una pareja y el corte es 1, la función calcula directamente la similitud sin realizar otra división.
+
+Para los documentos A y B:
+
+\[
+H(A)=\{(sol,luna),(luna,mar)\}
+\]
+
+\[
+H(B)=\{(sol,luna),(luna,cielo)\}
+\]
+
+La intersección tiene un elemento y la unión tiene tres elementos:
+
+\[
+J(A,B)=\frac{1}{3}
+\]
+
+Por tanto:
+
+```scala
+ms = Vector((0, 1, 1.0 / 3.0))
+```
+
+### 5. Construcción del ranking
+
+Finalmente se ejecuta:
+
+```scala
+ranking(ms, umbral, p)
+```
+
+El umbral establecido es \(0.3\). Como la similitud obtenida es aproximadamente \(0.3333\), la pareja cumple la condición.
+
+Además, el límite de resultados es 5 y solamente existe una medición.
+
+El resultado final es:
+
+```scala
+Vector((0, 1, 1.0 / 3.0))
+```
+
+### Diagrama del proceso
+
+```mermaid
+flowchart TD
+    A["detectarConIndicePar(c, 2, 0.3, 5, 1)"]
+    A --> B["huellasPar(c, k)"]
+    B --> C["Huellas de A, B y C"]
+    C --> D["indiceInvertidoPar(hs)"]
+    D --> E["Índice invertido"]
+    E --> F["parejasCandidatas(idx)"]
+    F --> G["Pareja candidata (0,1)"]
+    C --> H["similitudesPar(hs, cand, corte)"]
+    G --> H
+    H --> I["Medición: (0,1,1/3)"]
+    I --> J["ranking(ms, umbral, p)"]
+    J --> K["Resultado final"]
+```
+
+### Pila de llamadas y ejecución paralela
+
+La función principal no contiene llamadas recursivas explícitas. Sin embargo, utiliza funciones auxiliares que dividen el trabajo y ejecutan partes del procesamiento en paralelo.
+
+La secuencia de llamadas de la función principal puede representarse así:
+
+```text
+detectarConIndicePar(c, k, umbral, p, corte)
+│
+├── huellasPar(c, k)
+│   ├── huellas(primera mitad, k)
+│   └── huellas(segunda mitad, k)
+│
+├── indiceInvertidoPar(hs)
+│   ├── indiceInvertido(primera mitad)
+│   ├── indiceInvertido(segunda mitad)
+│   ├── corregir posiciones de la segunda mitad
+│   └── fusionar(i1, fixi2)
+│
+├── parejasCandidatas(idx)
+│
+├── similitudesPar(hs, cand, corte)
+│   └── similitudes(hs, cand)
+│
+└── ranking(ms, umbral, p)
+```
+
+Las operaciones que aparecen como ramas paralelas pueden ejecutarse simultáneamente. La función principal continúa cuando ambas tareas paralelas han producido sus resultados.
+
+En este ejemplo, `indiceInvertidoPar` trabaja con un vector de tres huellas. Divide el vector en dos partes y construye ambos índices en paralelo. Por su parte, `similitudesPar` no necesita dividir el trabajo porque la cantidad de parejas candidatas es igual al valor de corte.
+
+### Conclusión
+
+El proceso de `detectarConIndicePar` permite reducir las comparaciones innecesarias mediante el índice invertido y distribuir algunas etapas del cálculo entre tareas paralelas.
+
+La función conserva el orden de los documentos, corrige las posiciones de la mitad derecha al construir el índice y calcula las similitudes únicamente para las parejas candidatas.
+
+Finalmente, el ranking aplica el umbral y el límite de resultados para producir la respuesta esperada..
