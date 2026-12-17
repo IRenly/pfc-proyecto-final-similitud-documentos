@@ -238,4 +238,66 @@ class SimilitudParTest extends AnyFunSuite {
     assert(res.nonEmpty && res.head._1 == 0 && res.head._2 == 6)
     assert(res == detectarDirecto(c, 3, 0.2, 5))
   }
+
+  // --- Pruebas propias para detectarConIndicePar ---
+
+  test("detectarConIndicePar propio 1: un corpus vacío produce un ranking vacío") {
+    val c: Corpus = Vector.empty
+
+    assert(detectarConIndicePar(c, 2, 0.2, 5, 2) == Vector())
+  }
+
+  test("detectarConIndicePar propio 2: documentos sin fragmentos compartidos no generan parejas") {
+    val c: Corpus = Vector(
+      ("A", Vector("rojo", "azul", "verde")),
+      ("B", Vector("perro", "gato", "pez")),
+      ("C", Vector("casa", "calle", "parque"))
+    )
+
+    val resultado = detectarConIndicePar(c, 2, 0.1, 5, 2)
+
+    assert(resultado.isEmpty)
+  }
+
+  test("detectarConIndicePar propio 3: documentos idénticos tienen similitud uno y respeta el tope") {
+    val d1: Documento = ("A", Vector("sol", "luna", "estrella", "cielo"))
+    val d2: Documento = ("B", Vector("sol", "luna", "estrella", "cielo"))
+    val d3: Documento = ("C", Vector("sol", "luna", "estrella", "cielo"))
+
+    val c: Corpus = Vector(d1, d2, d3)
+
+    val esperado: Vector[Medicion] = Vector(
+      (0, 1, 1.0),
+      (0, 2, 1.0)
+    )
+
+    assert(detectarConIndicePar(c, 2, 1.0, 2, 1) == esperado)
+  }
+
+  test("detectarConIndicePar propio 4: respeta el umbral mínimo de similitud") {
+    val c: Corpus = Vector(
+      ("A", Vector("a", "b", "c")),
+      ("B", Vector("a", "b", "x")),
+      ("C", Vector("u", "v", "w"))
+    )
+
+    val resultadoIncluido = detectarConIndicePar(c, 2, 1.0 / 3.0, 5, 1)
+    val resultadoExcluido = detectarConIndicePar(c, 2, 0.34, 5, 1)
+
+    assert(resultadoIncluido == Vector((0, 1, 1.0 / 3.0)))
+    assert(resultadoExcluido.isEmpty)
+  }
+
+  test("detectarConIndicePar propio 5: produce el mismo ranking secuencial con diferentes cortes") {
+    val c = corpusFijo(10, 20, 7)
+
+    val esperado = detectarConIndice(c, 3, 0.1, 10)
+
+    val cortes = Vector(1, 2, 4, 16, 100)
+
+    cortes.foreach { corte =>
+      assert(detectarConIndicePar(c, 3, 0.1, 10, corte) == esperado)
+    }
+  }
+
 }
