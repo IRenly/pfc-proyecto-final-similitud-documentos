@@ -566,7 +566,293 @@ con otro vector vacío.
 ## Punto 3.3: `fusionar( )` *(Juan José García López)* e `IndiceInvertidoPar( )` *(Cristian Daniel Martínez)*
 
 ## Punto 3.4: `detectarDirectoPar( )` *(Georsuans Sebastián Giraldo)* y `detectarConIndicePar( )` *(Juan José García López)*
+## 9. Corrección de `fusionar`
 
+**Especificación.** Sean $i_1$ e $i_2$ dos índices invertidos. Para cada
+fragmento $g$, el resultado debe asociar el conjunto de documentos
+$(i_1(g) \cup i_2(g))$, considerando vacío el conjunto de una clave que no
+aparezca en uno de los mapas. En notación funcional:
+
+$$
+\text{fusionar}(i_1,i_2)(g)
+= i_1.getOrElse(g,\varnothing) \cup i_2.getOrElse(g,\varnothing).
+$$
+
+**Demostración.** La implementación ejecuta `i2.foldLeft(i1)`. Demostramos
+por inducción sobre la cantidad de entradas procesadas de `i2` que el
+acumulador contiene la unión correcta de `i1` con las entradas ya recorridas.
+
+- **Caso base:** antes de procesar entradas, el acumulador es `i1`. Por tanto,
+  contiene exactamente las asociaciones del primer índice.
+- **Paso inductivo:** supóngase que el acumulador `acc` contiene la unión
+  correcta después de procesar las primeras $r$ entradas. Sea la siguiente
+  entrada $(g,S)$ de `i2`. La expresión
+  `acc.getOrElse(g, Set.empty[Int]) ++ S` obtiene la unión del conjunto que ya
+  estaba asociado a $g$ con el conjunto $S$. La operación `updated` conserva
+  las demás claves y actualiza únicamente $g$. Por tanto, el nuevo acumulador
+  contiene la unión correcta después de procesar $r+1$ entradas.
+- **Conclusión:** al terminar `foldLeft`, se han procesado todas las entradas
+  de `i2`; el mapa resultante contiene todas las claves y la unión de los
+  conjuntos de ambos índices.
+
+La operación `++` sobre `Set` elimina duplicados, por lo que una posición no
+aparece repetida. Además, `Map` y `Set` son inmutables: `updated` produce un
+nuevo mapa y no modifica `i1` ni `i2`. En consecuencia, `fusionar` satisface
+la especificación. $\square$
+
+**Propiedades derivadas.** La unión de conjuntos es asociativa y conmutativa,
+por lo que la fusión no depende del orden de los dos índices:
+
+$$
+\text{fusionar}(i_1,i_2)=\text{fusionar}(i_2,i_1).
+$$
+
+El mapa vacío es elemento neutro:
+
+$$
+\text{fusionar}(i,\varnothing)=i
+\quad\text{y}\quad
+\text{fusionar}(\varnothing,i)=i.
+$$
+
+Estas propiedades se verifican también en los casos propios de `fusionar` de
+`SimilitudParTest.scala`.
+
+---
+
+## 10. Corrección de `indiceInvertidoPar`
+
+**Especificación.** Para cualquier vector de huellas `hs`,
+
+$$
+\text{indiceInvertidoPar}(hs)=\text{indiceInvertido}(hs).
+$$
+
+La igualdad exige que cada fragmento quede asociado exactamente al conjunto
+de posiciones globales de las huellas en las que aparece.
+
+**Demostración.** Sea $s=|hs|$ y $m=\lfloor s/2\rfloor$.
+
+**Caso base: $s\leq 1$.** La función devuelve directamente
+`indiceInvertido(hs)`. La igualdad se cumple por definición. Esto incluye el
+vector vacío y el vector con una sola huella.
+
+**Caso inductivo: $s>1$.** La operación `splitAt(m)` produce dos vectores
+`izq` y `der` tales que:
+
+$$
+hs = izq \mathbin{++} der,
+\qquad |izq|=m,
+\qquad |der|=s-m.
+$$
+
+Por la definición de `indiceInvertido`, el índice de `izq` utiliza posiciones
+locales $0,\ldots,m-1$. El índice de `der` también comienza en cero, pero sus
+posiciones deben corresponder globalmente a $m,\ldots,s-1$. La transformación
+
+```scala
+doc.map(_ + s / 2)
+```
+
+suma $m$ a cada posición del índice derecho, por lo que convierte cada
+posición local $r$ en la posición global $r+m$.
+
+Así, `i1` contiene las asociaciones correctas para la mitad izquierda y
+`fixi2` contiene las asociaciones correctas para la mitad derecha. Como las
+mitades son disjuntas y cubren todo `hs`, la unión de ambos índices contiene
+exactamente las posiciones globales en las que aparece cada fragmento.
+
+Finalmente, `fusionar(i1, fixi2)` une los conjuntos de posiciones de las claves
+que aparecen en ambas mitades y conserva las claves que aparecen en una sola.
+Por la corrección de `fusionar`, el resultado es exactamente el índice
+invertido de `hs`. Por tanto,
+
+$$
+\text{indiceInvertidoPar}(hs)=\text{indiceInvertido}(hs).
+$$
+
+$\square$
+
+**Por qué es necesario desplazar los índices.** Si no se sumara $m$ a las
+posiciones de `i2`, la posición local cero de la mitad derecha se confundiría
+con la posición cero del corpus completo. El índice podría entonces asociar
+un fragmento al documento equivocado. El desplazamiento evita ese error,
+incluidos los vectores de tamaño impar, porque `splitAt(s / 2)` utiliza la
+misma división entera que el desplazamiento.
+
+**Paralelismo y pureza.** Las dos llamadas a `indiceInvertido` reciben mitades
+inmutables y trabajan de forma independiente. No comparten estado mutable; por
+ello pueden ejecutarse con `parallel` sin alterar el resultado. La
+paralelización cambia el orden temporal de ejecución, pero no las asociaciones
+que construye cada cálculo.
+
+---
+### Corrección de `detectarConIndicePar`
+
+La función `detectarConIndicePar` implementa la detección de similitud entre documentos utilizando un índice invertido y operaciones paralelas. Su objetivo es obtener las parejas de documentos que comparten fragmentos, calcular sus similitudes y devolver un ranking con los resultados que cumplen el umbral establecido.
+
+### Especificación
+
+Sean:
+
+- \(c\): corpus de documentos.
+- \(k\): tamaño de los fragmentos.
+- \(\tau\): umbral mínimo de similitud.
+- \(p\): cantidad máxima de resultados.
+- \(corte\): límite utilizado para dividir el trabajo paralelo.
+
+La función debe devolver el mismo resultado que la versión secuencial `detectarConIndice`, conservando el orden y los valores de las mediciones.
+
+Su implementación realiza las siguientes operaciones:
+
+\[
+hs=huellasPar(c,k)
+\]
+
+\[
+idx=indiceInvertidoPar(hs)
+\]
+
+\[
+cand=parejasCandidatas(idx)
+\]
+
+\[
+ms=similitudesPar(hs,cand,corte)
+\]
+
+\[
+resultado=ranking(ms,\tau,p)
+\]
+
+### Demostración de corrección
+
+La función se considera correcta si cada una de sus etapas conserva los resultados esperados y la composición produce el mismo ranking que la solución secuencial.
+
+**1. Cálculo de las huellas**
+
+La función `huellasPar` calcula la huella de cada documento de manera paralela. Como las huellas se calculan independientemente, dividir el corpus no modifica el resultado individual de cada documento.
+
+Además, la concatenación de las dos mitades conserva el orden original del corpus. Por tanto, cada huella mantiene el índice correspondiente a su documento.
+
+**2. Construcción del índice invertido**
+
+La función `indiceInvertidoPar` divide las huellas en dos partes y construye ambos índices en paralelo.
+
+Las posiciones de la mitad derecha se corrigen sumando el desplazamiento correspondiente a su posición dentro del vector original. Después, `fusionar` combina los dos índices y une los conjuntos de documentos asociados a cada fragmento.
+
+Por tanto, el índice resultante conserva correctamente las posiciones originales de los documentos.
+
+**3. Obtención de parejas candidatas**
+
+La función `parejasCandidatas` obtiene las parejas de documentos que comparten al menos un fragmento.
+
+Si dos documentos comparten un fragmento, ambos aparecen en el conjunto de índices asociado a ese fragmento. Por consiguiente, la pareja será incluida entre las candidatas.
+
+Las parejas que no comparten ningún fragmento no se incluyen. Esto es válido porque su intersección de huellas es vacía y, por tanto, su similitud de Jaccard es cero.
+
+**4. Cálculo paralelo de similitudes**
+
+La función `similitudesPar` divide el vector de parejas candidatas en partes más pequeñas y calcula sus similitudes en paralelo.
+
+La división no modifica las parejas ni las huellas utilizadas para calcular cada medición. Además, la concatenación de los resultados conserva el orden de las parejas originales.
+
+Por tanto, las mediciones obtenidas corresponden a las mismas que produciría `similitudes`.
+
+**5. Construcción del ranking**
+
+Finalmente, `ranking` filtra las mediciones que cumplen el umbral \(\tau\), ordena los resultados de mayor a menor similitud y conserva como máximo \(p\) elementos.
+
+Como las etapas anteriores producen las mismas huellas, parejas y mediciones que la versión secuencial, el ranking final también coincide.
+
+En consecuencia, `detectarConIndicePar` es correcta siempre que las funciones auxiliares cumplan sus respectivas especificaciones.
+
+### Casos de prueba propios
+
+Se agregaron cinco pruebas para comprobar el comportamiento de `detectarConIndicePar` en diferentes situaciones.
+
+**Caso 1: corpus vacío**
+
+Se utiliza un corpus sin documentos.
+
+- Entrada: `Corpus = Vector.empty`.
+- Parámetros: \(k=2\), umbral \(0.2\), \(p=5\), corte \(2\).
+- Resultado esperado: vector vacío.
+
+La prueba verifica que la función pueda procesar un corpus vacío sin generar errores ni mediciones.
+
+**Caso 2: documentos sin fragmentos compartidos**
+
+Se utilizan tres documentos con palabras diferentes:
+
+- A: `rojo, azul, verde`.
+- B: `perro, gato, pez`.
+- C: `casa, calle, parque`.
+
+Con \(k=2\), ningún documento comparte fragmentos con los demás.
+
+- Resultado esperado: vector vacío.
+
+La prueba verifica que el índice descarte correctamente las parejas que no tienen fragmentos en común.
+
+**Caso 3: documentos idénticos y límite de resultados**
+
+Se utilizan tres documentos con exactamente las mismas palabras:
+
+- A: `sol, luna, estrella, cielo`.
+- B: `sol, luna, estrella, cielo`.
+- C: `sol, luna, estrella, cielo`.
+
+Con \(k=2\), todas las parejas tienen similitud igual a \(1.0\). Se establece \(p=2\).
+
+- Resultado esperado:
+
+\[
+[(0,1,1.0),(0,2,1.0)]
+\]
+
+La prueba verifica que los documentos idénticos obtengan similitud máxima y que el ranking respete el límite de resultados y el desempate por índices.
+
+**Caso 4: cumplimiento del umbral mínimo**
+
+Se utilizan los siguientes documentos:
+
+- A: `a, b, c`.
+- B: `a, b, x`.
+- C: `u, v, w`.
+
+Con \(k=2\), los documentos A y B comparten un fragmento. Su similitud es:
+
+\[
+J(A,B)=\frac{1}{3}
+\]
+
+Se realizan dos comprobaciones:
+
+- Con umbral \(1/3\), el resultado esperado es `Vector((0, 1, 1.0 / 3.0))`.
+- Con umbral \(0.34\), el resultado esperado es un vector vacío.
+
+La prueba verifica que el ranking incluya únicamente las mediciones que alcanzan el umbral establecido.
+
+**Caso 5: equivalencia con la versión secuencial**
+
+Se utiliza un corpus generado mediante `corpusFijo(10, 20, 7)`.
+
+Se calcula el resultado esperado con `detectarConIndice` y se compara con `detectarConIndicePar`, utilizando los cortes:
+
+\[
+corte \in \{1,2,4,16,100\}
+\]
+
+El resultado esperado es que todas las ejecuciones paralelas produzcan exactamente el mismo vector que la versión secuencial.
+
+Esta prueba permite comprobar que cambiar el tamaño de las divisiones paralelas no modifica el resultado final.
+
+### Conclusión
+
+Los cinco casos de prueba permiten verificar el comportamiento de `detectarConIndicePar` con corpus vacío, documentos sin similitud, documentos idénticos, diferentes umbrales y distintos valores de corte.
+
+En conjunto, permiten comprobar que la versión paralela conserva la funcionalidad de la versión secuencial y que el paralelismo no altera el resultado del proceso de detección.
 ### Corrección de `detectarDirectoPar()`
 
 Por los puntos 3.1 y 3.2, `huellasPar(c, k) == huellas(c, k)` y `similitudesPar(hs, ps, corte) == similitudes(hs, ps)` para cualquier `corte`. Por transparencia referencial (modelo de sustitución), sustituir ambas funciones en `detectarDirectoPar` produce exactamente el mismo vector de salida que `detectarDirecto`. $\square$
