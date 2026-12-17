@@ -1,5 +1,120 @@
 # Informe de Proceso — Proyecto Final: Similitud entre Documentos
 
+Fundamentos de Programación Funcional y Concurrente — Proyecto final: detección de similitud entre documentos.
+
+Este informe muestra cómo se ejecutan, paso a paso, las funciones del proyecto.
+Cada sección dice quién la escribió. Las secciones de las funciones que no están aquí las completa el integrante que las implementó.
+
+# Parte Secuencial
+
+## Punto 2.3: Normalizar
+
+### Definición del Algoritmo
+
+```scala
+def normalizar(texto: String): Vector[String] = {
+  texto.toLowerCase.map(c => if (c.isLetterOrDigit) c else ' ')
+    .split(' ')
+    .filter(_.nonEmpty)
+    .toVector
+}
+```
+
+`normalizar` no es recursiva: es una tubería de cuatro transformaciones, y cada
+una recibe el resultado de la anterior. La traza con `"El gato, duerme!"` es:
+
+| Paso | Operación | Resultado |
+|---|---|---|
+| 0 | entrada | `"El gato, duerme!"` |
+| 1 | `toLowerCase` | `"el gato, duerme!"` |
+| 2 | `map(c => if (c.isLetterOrDigit) c else ' ')` | `"el gato  duerme "` (la coma y el signo `!` pasan a ser espacios) |
+| 3 | `split(' ')` | `Array("el", "gato", "", "duerme")` (el espacio doble deja una cadena vacía en el medio; la vacía del final la descarta `split`) |
+| 4 | `filter(_.nonEmpty)` | `Array("el", "gato", "duerme")` |
+| 5 | `toVector` | `Vector("el", "gato", "duerme")` |
+
+Dos casos que conviene seguir porque cambian lo que hace `split`:
+
+- `""` produce `Array()` en el paso 3, porque `split` de Scala descarta las
+  cadenas vacías del final y aquí todo lo es. El resultado es `Vector()`.
+- `"...,;!"` produce solo espacios en el paso 2, `split` tampoco devuelve nada y
+  el resultado es `Vector()`.
+
+## Punto 2.4: Fragmentos
+
+```scala
+def fragmentos(ts: Vector[String], k: Int): Vector[Fragmento] = {
+  @scala.annotation.tailrec
+  def aux(resto: Vector[String], acc: Vector[Fragmento]): Vector[Fragmento] = {
+    if (resto.isEmpty || resto.length < k) acc
+    else aux(resto.tail, acc :+ resto.take(k))
+  }
+  aux(ts, Vector())
+}
+```
+
+`aux` lleva dos argumentos:
+
+- `resto`: las palabras que todavía no se han dejado atrás. Se parte de `ts`, y
+  en cada llamada se le quita la primera palabra con `tail`.
+- `acc`: los fragmentos ya recogidos, en el orden en que se recogieron.
+
+**Caso base:** si `resto` tiene menos de `k` palabras, ya no cabe otra ventana
+completa y se devuelve `acc`.
+
+**Caso recursivo:** la ventana que empieza en la primera palabra de `resto` es
+`resto.take(k)`. Se agrega al final de `acc` y se sigue con `resto.tail`.
+
+### Pila de llamados sobre un documento corto
+
+Se usa el documento `d0` del ejemplo 1 del enunciado con `k = 3`:
+`ts = Vector("el", "gato", "duerme", "en", "el", "sofa")`, de 6 palabras. Se
+esperan $6 - 3 + 1 = 4$ fragmentos.
+
+| Llamada | `resto` | Palabras en `resto` | Fragmento que se agrega | Fragmentos en `acc` |
+|---|---|---|---|---|
+| `aux(r0, acc0)` | `el gato duerme en el sofa` | 6 | `[el, gato, duerme]` | 0 → 1 |
+| `aux(r1, acc1)` | `gato duerme en el sofa` | 5 | `[gato, duerme, en]` | 1 → 2 |
+| `aux(r2, acc2)` | `duerme en el sofa` | 4 | `[duerme, en, el]` | 2 → 3 |
+| `aux(r3, acc3)` | `en el sofa` | 3 | `[en, el, sofa]` | 3 → 4 |
+| `aux(r4, acc4)` | `el sofa` | 2 (< 3) | ninguno: caso base | devuelve `acc4`, de 4 |
+
+El resultado tiene los 4 fragmentos esperados, y el primero es
+`Vector("el", "gato", "duerme")`.
+
+### Diagrama de Llamados
+
+```mermaid
+sequenceDiagram
+    participant F as fragmentos(ts, 3)
+    participant A0 as aux(r0, acc0)
+    participant A1 as aux(r1, acc1)
+    participant A2 as aux(r2, acc2)
+    participant A3 as aux(r3, acc3)
+    participant A4 as aux(r4, acc4)
+
+    F->>A0: llamada inicial, resto de 6 palabras
+    A0->>A1: tail call, agrega el gato duerme
+    A1->>A2: tail call, agrega gato duerme en
+    A2->>A3: tail call, agrega duerme en el
+    A3->>A4: tail call, agrega en el sofa
+    A4-->>F: caso base, devuelve acc4 con 4 fragmentos
+```
+
+`aux` está anotada con `@scala.annotation.tailrec`: la llamada recursiva es lo
+último que hace, así que el compilador la convierte en un ciclo y la pila no
+crece. En el diagrama los cuatro `tail call` reutilizan el mismo marco de pila,
+y no quedan cuatro marcos esperando el resultado de la llamada siguiente. Si
+`aux` fuera recursiva normal, quedarían apilados 5 marcos para este documento
+de 6 palabras, y en general uno por cada fragmento más uno.
+
+Otros dos casos para seguir:
+
+- `fragmentos(Vector("a", "b"), 3)`: la primera llamada ya cumple
+  `resto.length < k`, devuelve `Vector()` sin ninguna llamada recursiva.
+- `fragmentos(Vector("a", "b", "c"), 3)`: una llamada agrega `[a, b, c]`, la
+  siguiente tiene `resto = Vector("b", "c")` y termina. Queda
+  `Vector(Vector("a", "b", "c"))`.
+
 ## Punto 2.5: Calcular Huella
 
 ### Definición del algoritmo - `huella`
@@ -238,6 +353,37 @@ sequenceDiagram
     P-->>U: Vector de parejas
 ```
 
+## Punto 2.8: Similitudes
+
+### Definición del algoritmo
+```scala
+def similitudes(hs: Vector[Huella], ps: Vector[Pareja]): Vector[Medicion] = {
+  ps.map { case (i, j) => (i, j, jaccard(hs(i), hs(j))) }
+}
+```
+
+`similitudes` emplea la función de alto orden `map` sobre el vector de parejas `ps` junto con reconocimiento de patrones `(i, j)`. Transforma declarativamente cada pareja $(i, j)$ en una medición $(i, j, J(hs(i), hs(j)))$, preservando el tamaño y el orden exacto de `ps`.
+
+Traza sobre el Ejemplo 1 del enunciado con $k = 3$ (`ps = Vector((0, 1), (0, 2), (1, 2))`):
+
+### Pila de llamados
+
+| Paso en `map` | Pareja `(i, j)` | Llamado interno | Medición producida |
+|---|---|---|---|
+| Elemento 0 | `(0, 1)` | `jaccard(hs(0), hs(1))` $= 2 / 6$ | `(0, 1, 0.3333333333333333)` |
+| Elemento 1 | `(0, 2)` | `jaccard(hs(0), hs(2))` $= 0 / 7$ | `(0, 2, 0.0)` |
+| Elemento 2 | `(1, 2)` | `jaccard(hs(1), hs(2))` $= 0 / 7$ | `(1, 2, 0.0)` |
+
+### Diagrama de llamados
+
+```mermaid
+flowchart LR
+    PS["ps: Vector((0,1), (0,2), (1,2))"] --> M["ps.map: desestructura (i, j)"]
+    HS["hs: Vector(h0, h1, h2)"] --> J["jaccard(hs(i), hs(j))"]
+    M --> J
+    J --> OUT["Vector((0,1, 0.333), (0,2, 0.0), (1,2, 0.0))"]
+```
+
 ## Punto 2.9: Construyendo el Indice Invertido
 
 ### Definición del algoritmo - `indiceInvertido`
@@ -355,7 +501,57 @@ sequenceDiagram
     P-->>U: Vector de parejas candidatas
 ```
 
+## Punto 2.11: Ranking
+
+### Definición del algoritmo
+
+```scala
+def ranking(ss: Vector[Medicion], umbral: Double, p: Int): Vector[Medicion] = {
+  ss.filter { case (_, _, sim) => sim >= umbral }
+    .sortBy { case (i, j, sim) => (-sim, i, j) }
+    .take(p)
+}
+```
+
+Encadena tres funciones de alto orden sin estado mutable:
+1. `filter`: conserva únicamente las mediciones cuya similitud alcanza `umbral`.
+2. `sortBy`: proyecta cada medición a `(-sim, i, j)`. El signo negativo ordena de mayor a menor similitud, y `(i, j)` desempata lexicográficamente para que el resultado no dependa del orden de llegada.
+3. `take(p)`: trunca el resultado a los primeros `p` elementos.
+
+### Traza
+
+Traza con `ss = Vector((0, 2, 0.20), (1, 3, 0.75), (0, 1, 0.75), (2, 3, 0.50))`, `umbral = 0.30` y `p = 2`:
+
+| Etapa | Operación | Resultado |
+|---|---|---|
+| 0 | Entrada `ss` | `Vector((0,2, 0.20), (1,3, 0.75), (0,1, 0.75), (2,3, 0.50))` |
+| 1 | `filter(sim >= 0.30)` | `Vector((1,3, 0.75), (0,1, 0.75), (2,3, 0.50))` |
+| 2 | `sortBy((-sim, i, j))` | `Vector((0,1, 0.75), (1,3, 0.75), (2,3, 0.50))` |
+| 3 | `take(2)` | `Vector((0,1, 0.75), (1,3, 0.75))` |
+
+---
+
 ## Punto 2.12: Las dos soluciones completas
+
+### Definición del algoritmo - `detectarDirecto`
+
+```scala
+def detectarDirecto(c: Corpus, k: Int, umbral: Double,
+                    p: Int): Vector[Medicion] = {
+  val hs = huellas(c, k)
+  val ps = parejas(c.length)
+  val ms = similitudes(hs, ps)
+  ranking(ms, umbral, p)
+}
+```
+
+- `detectarDirecto` compone secuencialmente las cuatro etapas de la solución exhaustiva (`huellas` $\rightarrow$ `parejas` $\rightarrow$ `similitudes` $\rightarrow$ `ranking`).
+
+Recibe cuatro parámetros:
+* `c`: corpus de documentos que se va a analizar.
+* `k`: tamaño de los fragmentos.
+* `umbral`: valor mínimo de similitud requerido.
+* `p`: parámetro utilizado por la función `ranking`.
 
 ### Definición del algoritmo - `detectarConIndice`
 
@@ -417,124 +613,10 @@ sequenceDiagram
     R-->>D: Vector de mediciones
     D-->>U: Resultado final
 ```
-# Informe de procesos
 
-Fundamentos de Programación Funcional y Concurrente — Proyecto final: detección
-de similitud entre documentos.
+## Las expresiones `for` del proyecto
 
-Este informe muestra cómo se ejecutan, paso a paso, las funciones del proyecto.
-Cada sección dice quién la escribió. Las secciones de las funciones que no están
-aquí las completa el integrante que las implementó.
-
-## 1. `normalizar`
-
-```scala
-def normalizar(texto: String): Vector[String] = {
-  texto.toLowerCase.map(c => if (c.isLetterOrDigit) c else ' ')
-    .split(' ')
-    .filter(_.nonEmpty)
-    .toVector
-}
-```
-
-`normalizar` no es recursiva: es una tubería de cuatro transformaciones, y cada
-una recibe el resultado de la anterior. La traza con `"El gato, duerme!"` es:
-
-| Paso | Operación | Resultado |
-|---|---|---|
-| 0 | entrada | `"El gato, duerme!"` |
-| 1 | `toLowerCase` | `"el gato, duerme!"` |
-| 2 | `map(c => if (c.isLetterOrDigit) c else ' ')` | `"el gato  duerme "` (la coma y el signo `!` pasan a ser espacios) |
-| 3 | `split(' ')` | `Array("el", "gato", "", "duerme")` (el espacio doble deja una cadena vacía en el medio; la vacía del final la descarta `split`) |
-| 4 | `filter(_.nonEmpty)` | `Array("el", "gato", "duerme")` |
-| 5 | `toVector` | `Vector("el", "gato", "duerme")` |
-
-Dos casos que conviene seguir porque cambian lo que hace `split`:
-
-- `""` produce `Array()` en el paso 3, porque `split` de Scala descarta las
-  cadenas vacías del final y aquí todo lo es. El resultado es `Vector()`.
-- `"...,;!"` produce solo espacios en el paso 2, `split` tampoco devuelve nada y
-  el resultado es `Vector()`.
-
-## 2. `fragmentos` 
-
-```scala
-def fragmentos(ts: Vector[String], k: Int): Vector[Fragmento] = {
-  @scala.annotation.tailrec
-  def aux(resto: Vector[String], acc: Vector[Fragmento]): Vector[Fragmento] = {
-    if (resto.isEmpty || resto.length < k) acc
-    else aux(resto.tail, acc :+ resto.take(k))
-  }
-  aux(ts, Vector())
-}
-```
-
-`aux` lleva dos argumentos:
-
-- `resto`: las palabras que todavía no se han dejado atrás. Se parte de `ts`, y
-  en cada llamada se le quita la primera palabra con `tail`.
-- `acc`: los fragmentos ya recogidos, en el orden en que se recogieron.
-
-**Caso base:** si `resto` tiene menos de `k` palabras, ya no cabe otra ventana
-completa y se devuelve `acc`.
-
-**Caso recursivo:** la ventana que empieza en la primera palabra de `resto` es
-`resto.take(k)`. Se agrega al final de `acc` y se sigue con `resto.tail`.
-
-### Pila de llamados sobre un documento corto
-
-Se usa el documento `d0` del ejemplo 1 del enunciado con `k = 3`:
-`ts = Vector("el", "gato", "duerme", "en", "el", "sofa")`, de 6 palabras. Se
-esperan $6 - 3 + 1 = 4$ fragmentos.
-
-| Llamada | `resto` | Palabras en `resto` | Fragmento que se agrega | Fragmentos en `acc` |
-|---|---|---|---|---|
-| `aux(r0, acc0)` | `el gato duerme en el sofa` | 6 | `[el, gato, duerme]` | 0 → 1 |
-| `aux(r1, acc1)` | `gato duerme en el sofa` | 5 | `[gato, duerme, en]` | 1 → 2 |
-| `aux(r2, acc2)` | `duerme en el sofa` | 4 | `[duerme, en, el]` | 2 → 3 |
-| `aux(r3, acc3)` | `en el sofa` | 3 | `[en, el, sofa]` | 3 → 4 |
-| `aux(r4, acc4)` | `el sofa` | 2 (< 3) | ninguno: caso base | devuelve `acc4`, de 4 |
-
-El resultado tiene los 4 fragmentos esperados, y el primero es
-`Vector("el", "gato", "duerme")`.
-
-```mermaid
-sequenceDiagram
-    participant F as fragmentos(ts, 3)
-    participant A0 as aux(r0, acc0)
-    participant A1 as aux(r1, acc1)
-    participant A2 as aux(r2, acc2)
-    participant A3 as aux(r3, acc3)
-    participant A4 as aux(r4, acc4)
-
-    F->>A0: llamada inicial, resto de 6 palabras
-    A0->>A1: tail call, agrega el gato duerme
-    A1->>A2: tail call, agrega gato duerme en
-    A2->>A3: tail call, agrega duerme en el
-    A3->>A4: tail call, agrega en el sofa
-    A4-->>F: caso base, devuelve acc4 con 4 fragmentos
-```
-
-`aux` está anotada con `@scala.annotation.tailrec`: la llamada recursiva es lo
-último que hace, así que el compilador la convierte en un ciclo y la pila no
-crece. En el diagrama los cuatro `tail call` reutilizan el mismo marco de pila,
-y no quedan cuatro marcos esperando el resultado de la llamada siguiente. Si
-`aux` fuera recursiva normal, quedarían apilados 5 marcos para este documento
-de 6 palabras, y en general uno por cada fragmento más uno.
-
-Otros dos casos para seguir:
-
-- `fragmentos(Vector("a", "b"), 3)`: la primera llamada ya cumple
-  `resto.length < k`, devuelve `Vector()` sin ninguna llamada recursiva.
-- `fragmentos(Vector("a", "b", "c"), 3)`: una llamada agrega `[a, b, c]`, la
-  siguiente tiene `resto = Vector("b", "c")` y termina. Queda
-  `Vector(Vector("a", "b", "c"))`.
-
-## 3. Las expresiones `for` del proyecto
-
-Las funciones de DilanG26 (`normalizar` y `fragmentos`) no usan `for`. Se
-documentan aquí las dos expresiones `for` que hay hoy en `Similitud.scala`, para
-que el informe quede completo. Quien las escribió debe revisar esta sección.
+Se documentan aquí las dos expresiones `for` que hay hoy en `Similitud.scala`.
 
 **`huellas`** (un generador y `yield`):
 
@@ -581,7 +663,99 @@ El `flatMap` junta las listas en orden y queda
 `dropWhile(...).drop(1)` solo deja valores posteriores a `i`.
 
 
-## 5. `similitudesPar`
+---
+
+# Parte Paralela
+
+## Punto 3.1: Paralelizar las Huellas
+
+### Definición del algoritmo - `huellasPar`
+
+```scala
+def huellasPar(c: Corpus, k: Int): Vector[Huella] = {
+  val (c1, c2) = c.splitAt(c.size/2)
+  val (h1,h2) = parallel(huellas(c1,k),huellas(c2,k))
+  h1 ++ h2
+}
+```
+
+La función calcula las huellas de los documentos de un corpus de manera paralela. Primero divide el corpus en dos mitades utilizando `splitAt`. Después calcula las huellas de ambas mitades en paralelo mediante `parallel`. Finalmente, concatena los dos vectores de huellas con `++` para obtener el resultado completo, manteniendo el orden original de los documentos.
+
+Recibe dos parámetros:
+* `c`: corpus de documentos del que se van a calcular las huellas.
+* `k`: tamaño utilizado para generar los fragmentos.
+
+### Explicación paso a paso
+
+#### `huellasPar( )`
+
+1. Recibe el corpus `c` y el tamaño de fragmento `k`.
+2. Calcula el tamaño del corpus mediante `c.size`.
+3. Divide el corpus en dos mitades utilizando `splitAt(c.size/2)`.
+4. Ejecuta `huellas(c1,k)` y `huellas(c2,k)` en paralelo mediante `parallel`.
+5. Obtiene los vectores de huellas `h1` y `h2`.
+6. Concatena ambos vectores mediante `h1 ++ h2`.
+7. Devuelve el vector completo de huellas.
+
+### Ejemplo de ejecución
+
+Supongamos un corpus con cuatro documentos:
+
+```scala
+c = Vector(d0, d1, d2, d3)
+```
+
+La función divide el corpus en dos partes:
+
+```scala
+c1 = Vector(d0, d1)
+c2 = Vector(d2, d3)
+```
+
+Después calcula las huellas de ambas partes en paralelo:
+
+```scala
+h1 = huellas(c1, k)
+h2 = huellas(c2, k)
+```
+
+Finalmente, concatena los resultados:
+
+```scala
+h1 ++ h2
+```
+
+El resultado contiene las cuatro huellas en el mismo orden que los documentos originales.
+
+### Diagrama de llamados
+
+```mermaid
+sequenceDiagram
+    participant U as Usuario
+    participant P as huellasPar
+    participant C as Corpus
+    participant H1 as huellas izquierda
+    participant H2 as huellas derecha
+
+    U->>P: huellasPar(c, k)
+    P->>C: splitAt(c.size/2)
+    C-->>P: c1 y c2
+
+    par Cálculo paralelo
+        P->>H1: huellas(c1, k)
+        H1-->>P: h1
+    and
+        P->>H2: huellas(c2, k)
+        H2-->>P: h2
+    end
+
+    P->>P: Concatenar h1 ++ h2
+    P-->>U: Vector de huellas
+```
+
+## Punto 3.2: Paralelizar Similitudes 
+
+### Definición del Algoritmo - `similitudesPar`
 
 ```scala
 def similitudesPar(hs: Vector[Huella], ps: Vector[Pareja],
@@ -606,6 +780,8 @@ La condición `ps.length <= 1` evita que la recursión se cuelgue con un `corte`
 cero o negativo: un vector de 0 o 1 parejas no se puede partir en dos mitades
 más pequeñas.
 
+### Traza
+
 Traza con las 6 parejas del ejemplo 2, `ps = parejas(4)`, y `corte = 2`:
 
 | Llamada | Parejas | ¿`<= corte`? | Qué hace |
@@ -617,6 +793,8 @@ Traza con las 6 parejas del ejemplo 2, `ps = parejas(4)`, y `corte = 2`:
 | derecha | `(1,2) (1,3) (2,3)` | no (3 > 2) | parte en 1 y 2 |
 | derecha-izquierda | `(1,2)` | sí | `similitudes` en secuencial |
 | derecha-derecha | `(1,3) (2,3)` | sí | `similitudes` en secuencial |
+
+### Diagrama de llamados
 
 ```mermaid
 graph TD
@@ -635,104 +813,9 @@ paralelismo; un `corte` de 1 llevaría el reparto hasta una pareja por tarea.
 
 ---
 
-## 6. `similitudes` *(Georsuans Sebastián Giraldo)*
+## Punto 3.3: Paralelizar el Indice Invertido
 
-```scala
-def similitudes(hs: Vector[Huella], ps: Vector[Pareja]): Vector[Medicion] = {
-  ps.map { case (i, j) => (i, j, jaccard(hs(i), hs(j))) }
-}
-```
-
-`similitudes` emplea la función de alto orden `map` sobre el vector de parejas `ps` junto con reconocimiento de patrones `(i, j)`. Transforma declarativamente cada pareja $(i, j)$ en una medición $(i, j, J(hs(i), hs(j)))$, preservando el tamaño y el orden exacto de `ps`.
-
-Traza sobre el Ejemplo 1 del enunciado con $k = 3$ (`ps = Vector((0, 1), (0, 2), (1, 2))`):
-
-| Paso en `map` | Pareja `(i, j)` | Llamado interno | Medición producida |
-|---|---|---|---|
-| Elemento 0 | `(0, 1)` | `jaccard(hs(0), hs(1))` $= 2 / 6$ | `(0, 1, 0.3333333333333333)` |
-| Elemento 1 | `(0, 2)` | `jaccard(hs(0), hs(2))` $= 0 / 7$ | `(0, 2, 0.0)` |
-| Elemento 2 | `(1, 2)` | `jaccard(hs(1), hs(2))` $= 0 / 7$ | `(1, 2, 0.0)` |
-
-```mermaid
-flowchart LR
-    PS["ps: Vector((0,1), (0,2), (1,2))"] --> M["ps.map: desestructura (i, j)"]
-    HS["hs: Vector(h0, h1, h2)"] --> J["jaccard(hs(i), hs(j))"]
-    M --> J
-    J --> OUT["Vector((0,1, 0.333), (0,2, 0.0), (1,2, 0.0))"]
-```
-
----
-
-## 7. `ranking` *(Georsuans Sebastián Giraldo)*
-
-```scala
-def ranking(ss: Vector[Medicion], umbral: Double, p: Int): Vector[Medicion] = {
-  ss.filter { case (_, _, sim) => sim >= umbral }
-    .sortBy { case (i, j, sim) => (-sim, i, j) }
-    .take(p)
-}
-```
-
-Encadena tres funciones de alto orden sin estado mutable:
-1. `filter`: conserva únicamente las mediciones cuya similitud alcanza `umbral`.
-2. `sortBy`: proyecta cada medición a `(-sim, i, j)`. El signo negativo ordena de mayor a menor similitud, y `(i, j)` desempata lexicográficamente para que el resultado no dependa del orden de llegada.
-3. `take(p)`: trunca el resultado a los primeros `p` elementos.
-
-Traza con `ss = Vector((0, 2, 0.20), (1, 3, 0.75), (0, 1, 0.75), (2, 3, 0.50))`, `umbral = 0.30` y `p = 2`:
-
-| Etapa | Operación | Resultado |
-|---|---|---|
-| 0 | Entrada `ss` | `Vector((0,2, 0.20), (1,3, 0.75), (0,1, 0.75), (2,3, 0.50))` |
-| 1 | `filter(sim >= 0.30)` | `Vector((1,3, 0.75), (0,1, 0.75), (2,3, 0.50))` |
-| 2 | `sortBy((-sim, i, j))` | `Vector((0,1, 0.75), (1,3, 0.75), (2,3, 0.50))` |
-| 3 | `take(2)` | `Vector((0,1, 0.75), (1,3, 0.75))` |
-
----
-
-## 8. `detectarDirecto` y `detectarDirectoPar` *(Georsuans Sebastián Giraldo)*
-
-```scala
-def detectarDirecto(c: Corpus, k: Int, umbral: Double,
-                    p: Int): Vector[Medicion] = {
-  val hs = huellas(c, k)
-  val ps = parejas(c.length)
-  val ms = similitudes(hs, ps)
-  ranking(ms, umbral, p)
-}
-
-def detectarDirectoPar(c: Corpus, k: Int, umbral: Double, p: Int,
-                       corte: Int): Vector[Medicion] = {
-  val hs = huellasPar(c, k)
-  val ps = parejas(c.length)
-  val ms = similitudesPar(hs, ps, corte)
-  ranking(ms, umbral, p)
-}
-```
-
-- `detectarDirecto` compone secuencialmente las cuatro etapas de la solución exhaustiva (`huellas` $\rightarrow$ `parejas` $\rightarrow$ `similitudes` $\rightarrow$ `ranking`).
-- `detectarDirectoPar` sustituye las dos etapas costosas por sus equivalentes paralelas: `huellasPar` (paralelismo de datos sobre el corpus) y `similitudesPar` (paralelismo de tareas con dividir y vencer hasta `corte` sobre las $n(n-1)/2$ parejas), manteniendo `parejas` y `ranking` en secuencial por su costo despreciable frente a las intersecciones de conjuntos.
-
-```mermaid
-sequenceDiagram
-    participant U as Usuario
-    participant DP as detectarDirectoPar
-    participant HP as huellasPar
-    participant P as parejas
-    participant SP as similitudesPar
-    participant R as ranking
-
-    U->>DP: detectarDirectoPar(c, k, umbral, p, corte)
-    DP->>HP: huellasPar(c, k) [parallel 2 mitades]
-    HP-->>DP: hs (Vector de Huellas)
-    DP->>P: parejas(c.length)
-    P-->>DP: ps (n(n-1)/2 parejas)
-    DP->>SP: similitudesPar(hs, ps, corte) [divide y vencerás]
-    SP-->>DP: ms (mediciones completas)
-    DP->>R: ranking(ms, umbral, p)
-    R-->>DP: Top p mediciones >= umbral
-    DP-->>U: Resultado final
-```
-## 9. `fusionar`
+### Definición del algoritmo - `fusionar`
 
 ```scala
 def fusionar(i1: Indice, i2: Indice): Indice = {
@@ -809,7 +892,7 @@ construido hasta el momento.
 
 ---
 
-## 10. `indiceInvertidoPar`
+### Definición del algoritmo - `indiceInvertidoPar`
 
 ```scala
 def indiceInvertidoPar(hs: Vector[Huella]): Indice = {
@@ -937,15 +1020,46 @@ Para `s = 0`, el resultado es el mapa vacío; para `s = 1`, se construye el
 índice de la única huella. Para `s > 1`, las dos mitades cubren todas las
 posiciones del vector original sin solaparse ni dejar posiciones por fuera.
 
----
+## Punto 3.4: Soluciones completas paralelizadas
 
-## Punto: `detectarConIndicePar`
+### Definición del Algoritmo - `detectarDirectoPar( )`
+```scala
+def detectarDirectoPar(c: Corpus, k: Int, umbral: Double, p: Int,
+                       corte: Int): Vector[Medicion] = {
+  val hs = huellasPar(c, k)
+  val ps = parejas(c.length)
+  val ms = similitudesPar(hs, ps, corte)
+  ranking(ms, umbral, p)
+}
+```
 
-### Proceso de ejecución de `detectarConIndicePar`
+- `detectarDirecto` compone secuencialmente las cuatro etapas de la solución exhaustiva (`huellas` $\rightarrow$ `parejas` $\rightarrow$ `similitudes` $\rightarrow$ `ranking`).
+- `detectarDirectoPar` sustituye las dos etapas costosas por sus equivalentes paralelas: `huellasPar` (paralelismo de datos sobre el corpus) y `similitudesPar` (paralelismo de tareas con dividir y vencer hasta `corte` sobre las $n(n-1)/2$ parejas), manteniendo `parejas` y `ranking` en secuencial por su costo despreciable frente a las intersecciones de conjuntos.
 
-La función `detectarConIndicePar` realiza la detección de documentos similares mediante un índice invertido. Su ejecución combina operaciones paralelas y secuenciales para obtener el ranking final.
+### Diagrama de llamados
 
-La implementación es:
+```mermaid
+sequenceDiagram
+    participant U as Usuario
+    participant DP as detectarDirectoPar
+    participant HP as huellasPar
+    participant P as parejas
+    participant SP as similitudesPar
+    participant R as ranking
+
+    U->>DP: detectarDirectoPar(c, k, umbral, p, corte)
+    DP->>HP: huellasPar(c, k) [parallel 2 mitades]
+    HP-->>DP: hs (Vector de Huellas)
+    DP->>P: parejas(c.length)
+    P-->>DP: ps (n(n-1)/2 parejas)
+    DP->>SP: similitudesPar(hs, ps, corte) [divide y vencerás]
+    SP-->>DP: ms (mediciones completas)
+    DP->>R: ranking(ms, umbral, p)
+    R-->>DP: Top p mediciones >= umbral
+    DP-->>U: Resultado final
+```
+
+### Definición del algoritmo - `detectarConIndicePar`
 
 ```scala
 def detectarConIndicePar(c: Corpus, k: Int, umbral: Double, p: Int,
@@ -957,6 +1071,8 @@ def detectarConIndicePar(c: Corpus, k: Int, umbral: Double, p: Int,
   ranking(ms, umbral, p)
 }
 ```
+
+La función `detectarConIndicePar` realiza la detección de documentos similares mediante un índice invertido. Su ejecución combina operaciones paralelas y secuenciales para obtener el ranking final.
 
 ### Ejemplo de ejecución
 
