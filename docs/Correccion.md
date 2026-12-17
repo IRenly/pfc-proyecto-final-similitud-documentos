@@ -1,4 +1,106 @@
-## Punto 2.5: `huella( )` y `huellas( )`
+# Informe de Corrección — Proyecto Final: Similitud entre Documentos
+
+Fundamentos de Programación Funcional y Concurrente — Proyecto final: detección de similitud entre documentos.
+
+Aquí se argumenta que cada función hace lo que el enunciado pide, y se listan los casos de prueba propios. Cada sección dice quién la escribió. Las secciones de las funciones que no están aquí las completa el integrante que las implementó.
+
+Notación: para un vector $v$, $|v|$ es su largo, $v[i, j)$ es el subvector de las posiciones $i$ a $j - 1$, y $v \mathbin{+\!+} w$ es la concatenación. Un documento tiene $t$ palabras y los fragmentos son de $k$ palabras, con $k \geq 1$.
+
+# Parte Secuencial
+
+## Punto 2.3: `normalizar( )` *(Dilan Yassefh García)*
+
+### Especificación:
+
+Dado un texto $s$, `normalizar(s)` pasa $s$ a minúsculas, convierte en separador todo carácter que no sea letra o dígito, y devuelve el vector de las palabras no vacías, en el orden en que aparecen.
+
+Esta función no es recursiva ni iterativa: es la composición de cuatro operaciones sobre colecciones, y se argumenta una por una.
+
+```scala
+texto.toLowerCase.map(c => if (c.isLetterOrDigit) c else ' ')
+  .split(' ')
+  .filter(_.nonEmpty)
+  .toVector
+```
+
+1. `toLowerCase` pasa el texto a minúsculas. Es la primera operación del enunciado.
+2. `map(c => if (c.isLetterOrDigit) c else ' ')` produce una cadena del mismo largo en la que cada posición es una letra, un dígito o un espacio. Cada carácter que no era letra o dígito pasó a ser un separador, y los demás quedaron igual.
+3. `split(' ')` corta la cadena en cada espacio. Cada pieza es una tira de caracteres sin espacios, es decir, formada solo por letras y dígitos. Las piezas salen en el orden de la cadena. Dos separadores seguidos, o uno al comienzo, dejan piezas vacías en el resultado.
+4. `filter(_.nonEmpty)` elimina esas piezas vacías y conserva el orden de las demás.
+5. `toVector` convierte el arreglo en `Vector`.
+
+### Conclusión:
+ Cada elemento del resultado es una tira no vacía de letras y dígitos en minúscula, delimitada por separadores o por los extremos del texto, es decir, una palabra. Las palabras salen en el orden del texto y no falta ninguna: toda tira maximal de letras y dígitos queda entre dos cortes de `split`. Así el resultado es el que pide la especificación.
+
+### Casos límite:
+
+- Texto vacío: no hay ninguna pieza no vacía, y el resultado es `Vector()`.
+- Solo signos: el paso 2 produce solo espacios, no queda ninguna palabra, y el resultado es `Vector()`.
+
+## Punto 2.4: `fragmentos( )` *(Dilan Yassefh García)*
+
+### Especificación: 
+
+Sea $ts$ un vector de $t$ palabras. `fragmentos(ts, k)` son las ventanas de $k$ palabras consecutivas, en el orden en que aparecen:
+
+```math
+F(ts, k) = \langle\, ts[i, i + k) \;\mid\; 0 \leq i \leq t - k \,\rangle
+```
+
+El vector tiene $\max(t - k + 1,\, 0)$ elementos, y es vacío si $t < k$.
+
+```scala
+def fragmentos(ts: Vector[String], k: Int): Vector[Fragmento] = {
+  @scala.annotation.tailrec
+  def aux(resto: Vector[String], acc: Vector[Fragmento]): Vector[Fragmento] = {
+    if (resto.isEmpty || resto.length < k) acc
+    else aux(resto.tail, acc :+ resto.take(k))
+  }
+  aux(ts, Vector())
+}
+```
+
+`aux` es recursiva de cola, es decir, un proceso iterativo. Se aplica la forma de argumento para programas iterativos.
+
+### Demostración.
+
+**Estado.** $s = (resto, acc)$.
+
+**Estado inicial.** $s_0 = (ts, \text{Vector}())$.
+
+**Estado final.** $(resto, acc)$ es final si $|resto| < k$ (con $k \geq 1$,
+`resto.isEmpty` implica esto, así que esa parte de la condición es redundante).
+
+**Invariante.** Sea $d = t - |resto|$ el número de palabras que ya se dejaron atrás. Entonces:
+
+```math
+\text{Inv}(resto, acc) \equiv 0 \leq d \land resto = ts[d, t) \land acc = \langle\, ts[i, i + k) \mid 0 \leq i < d \,\rangle
+```
+
+**Transformación.** Si $|resto| \geq k$:
+$\text{transformar}(resto, acc) = (resto.\text{tail},\; acc \mathbin{:+} resto.\text{take}(k))$.
+
+**1. $\text{Inv}(s_0)$.** Con $resto = ts$ se tiene $d = 0$, $resto = ts[0, t)$, y $acc$ es vacío, que es el vector de ventanas con $0 \leq i < 0$.
+
+**2. La transformación conserva la invariante.** Sea $(resto, acc)$ un estado no final que cumple $\text{Inv}$ con $d$, y por tanto $|resto| \geq k$.
+
+- Como $resto = ts[d, t)$, se tiene $resto.\text{tail} = ts[d + 1, t)$. El nuevo estado tiene $d' = d + 1$, y la primera parte de la invariante se cumple.
+- Como $|resto| \geq k$, `resto.take(k)` $= ts[d, d + k)$. El nuevo acumulado es $\langle ts[i, i+k) \mid 0 \leq i < d \rangle \mathbin{:+} ts[d, d+k)$, que es $\langle ts[i, i+k) \mid 0 \leq i < d + 1 \rangle$.
+
+Entonces $\text{Inv}$ vale con $d' = d + 1$.
+
+**3. $\text{Inv}(s_f) \rightarrow \text{respuesta}(s_f) == F(ts, k)$.** En un estado final $|resto| < k$, es decir, $t - d < k$, de donde $d > t - k$.
+
+- Si $t \geq k$: todos los estados anteriores tenían $|resto| \geq k$, así que el estado final es el primero con $d > t - k$, que es $d = t - k + 1$. El acumulado tiene las ventanas con $0 \leq i < t - k + 1$, es decir, $0 \leq i \leq t - k$: es $F(ts, k)$.
+- Si $t < k$: el estado inicial ya es final con $d = 0$, y el acumulado es vacío, que es $F(ts, k)$.
+
+**4. Terminación.** En cada paso $|resto|$ baja en 1, y la ejecución se detiene cuando $|resto| < k$. Esto ocurre después de $\max(t - k + 1, 0)$ pasos.
+
+Entonces `fragmentos(ts, k)` $=$ `aux(ts, Vector())` $= F(ts, k)$.
+
+Nota: con $k \leq 0$ la condición $|resto| < k$ nunca se cumple, y la ejecución termina solo por `resto.isEmpty`. Ese caso está fuera de la especificación, y la argumentación supone $k \geq 1$.
+
+## Punto 2.5: `huella( )` *(Dilan Yassefh García)* y `huellas( )` *(Juan José García López)*
 
 ### Corrección de `huella( )`
 
@@ -42,6 +144,18 @@ $$
 H(C,k)=\langle huella(d_0,k),\ldots,huella(d_{n-1},k)\rangle
 $$
 
+### Propiedad de la huella: no supera $t - k + 1$ fragmentos 
+
+**Propiedad.** Para un documento de $t$ palabras, `huella(d, k)` tiene a lo sumo $\max(t - k + 1, 0)$ elementos.
+
+**Argumento.** `huella(d, k)` es `fragmentos(palabras(d), k).toSet`. Por la sección 2, el vector tiene exactamente $\max(t - k + 1, 0)$ elementos. Un conjunto construido desde un vector tiene a lo sumo tantos elementos como el vector, porque cada elemento del conjunto sale de al menos una posición del vector y las posiciones repetidas se funden en una. Entonces:
+
+```math
+|\text{huella}(d, k)| \leq |\text{fragmentos}(ts, k)| = \max(t - k + 1,\, 0)
+```
+
+**Cuándo hay igualdad.** La igualdad se da si y solo si no hay dos ventanas iguales. Por ejemplo, `Vector("a", "b", "a", "b", "a")` con $k = 2$ tiene $t - k + 1 = 4$ ventanas, pero solo dos distintas: $[a, b]$ y $[b, a]$. El caso `huella: sin repetidos, tamaño t-k+1` de las pruebas muestra el caso de igualdad.
+
 ### Demostración.
 
 La función recorre todos los documentos del corpus mediante una comprensión `for`.
@@ -54,7 +168,7 @@ En cada iteración ejecuta `huella(doc,k)` y utiliza `yield` para agregar el res
 
 Por lo tanto, si `huella` calcula correctamente la huella de cada documento, `huellas` devuelve el vector definido en la especificación.
 
-## Punto 2.6: `jaccard( )`
+## Punto 2.6: `jaccard( )` *(Juan José García López)*
 
 La función calcula el índice de Jaccard de dos huellas mediante el tamaño de su intersección dividido entre el tamaño de su unión.
 
@@ -65,28 +179,39 @@ Sean dos huellas `A` y `B`:
 $$
 J(A,B)=
 \begin{cases}
-0.0 & \text{si } A=\emptyset \text{ y } B=\emptyset\\
+0.0 & \text{si } A=\emptyset \text{ o } B=\emptyset\\
 \frac{|A\cap B|}{|A\cup B|} & \text{en otro caso}
 \end{cases}
 $$
 
 ### Demostración.
 
-La función utiliza una expresión `match` para evaluar las dos huellas.
+La función utiliza una expresión `match` para evaluar las dos huellas y distingue 3 casos.
 
-Caso 1: ambas huellas están vacías.
+**Caso 1: alguna huella está vacía.**
 
-La especificación establece que el resultado debe ser `0.0`, evitando una división por cero.
+La primera condición comprueba:
 
-Sin embargo, la implementación utiliza `set1.head.isEmpty` y `set2.head.isEmpty`.
+```scala
+set1.isEmpty || set2.isEmpty
+```
 
-Esta comprobación presenta un problema porque `head` intenta obtener el primer elemento de la colección. Si una huella está vacía, se produce una excepción.
+Si alguna de las dos huellas está vacía, la función devuelve `0.0`.
 
-Además, comprobar si el primer elemento está vacío no equivale a comprobar si toda la huella está vacía.
+Esta comprobación evita acceder a `head` cuando una huella no contiene elementos. Además, como se utiliza el operador `||`, si la primera condición es verdadera, no se evalúa la segunda.
 
-Por lo tanto, este caso no está correctamente implementado.
+**Caso 2: ambas huellas contienen elementos.**
 
-Caso 2: las huellas no están vacías.
+Si ninguna huella está vacía, se evalúa la condición adicional:
+
+```scala
+set1.head.isEmpty && set2.head.isEmpty
+```
+
+Si los primeros fragmentos de ambas huellas están vacíos, la función devuelve `0.0`.
+
+
+**Caso 3: las huellas y los fragmentos no están vacíos.**
 
 La función realiza las siguientes operaciones:
 
@@ -99,7 +224,7 @@ Cuando la unión no está vacía, el resultado coincide con la definición del �
 
 Para cumplir completamente la especificación, la comprobación del primer caso debe realizarse con `set1.isEmpty && set2.isEmpty`.
 
-## Punto 2.7: `parejas( )`
+## Punto 2.7: `parejas( )` *(Juan José García López)*
 
 La función genera todas las parejas de índices `(i,j)` donde `i` es menor que `j`.
 
@@ -148,7 +273,19 @@ Para `n = 0` o `n = 1`, no existen parejas posibles y la función devuelve un ve
 
 En consecuencia, `parejas` genera correctamente todas las parejas de índices que cumplen la especificación.
 
-## Punto 2.9: `indiceInvertido( )`
+## Punto 2.8: `similitudes( )` *(Georsuans Sebastián Giraldo)*
+
+### Especificación
+ Dados $hs = \langle H_0, \ldots, H_{n-1} \rangle$ y $ps = \langle (i_0, j_0), \ldots, (i_{m-1}, j_{m-1}) \rangle$ con $0 \leq i_r, j_r < n$:
+
+```math
+\text{similitudes}(hs, ps) = \langle\, (i_r, j_r, J(H_{i_r}, H_{j_r})) \;\mid\; 0 \leq r < m \,\rangle
+```
+
+### Demostración
+`ps.map { case (i, j) => (i, j, jaccard(hs(i), hs(j))) }` aplica `Vector.map` con una función pura sobre cada elemento de $ps$. Por definición de `map`, el vector resultante tiene longitud $|ps| = m$ y en cada posición $r \in [0, m)$ contiene $(i_r, j_r, \text{jaccard}(hs(i_r), hs(j_r))) = (i_r, j_r, J(H_{i_r}, H_{j_r}))$. $\square$
+
+## Punto 2.9: `indiceInvertido( )` *(Cristian Daniel Martínez)*
 
 La función `indiceInvertido` construye un mapa que relaciona cada fragmento con los índices de los documentos en los que aparece.
 
@@ -194,7 +331,7 @@ Por tanto, el mapa mantiene la propiedad durante todo el recorrido.
 
 Al finalizar, contiene para cada fragmento exactamente los documentos en los que aparece.
 
-## Punto 2.10: `parejasCandidatas( )`
+## Punto 2.10: `parejasCandidatas( )` *(Cristian Daniel Martínez)*
 
 La función `parejasCandidatas` obtiene todas las parejas de documentos que comparten al menos un fragmento.
 
@@ -235,7 +372,25 @@ Finalmente, `sorted` ordena las parejas del resultado.
 
 Por tanto, la función devuelve todas las parejas candidatas, sin duplicados y ordenadas.
 
-## Punto 2.12: `detectarDirecto( )` y `detectarConIndice( )`
+## Punto 2.11: `ranking( )` *(Georsuans Sebastián Giraldo)*
+
+### Especificación
+
+Dados un vector de mediciones $ss$, un umbral $\tau \in [0, 1]$ y un tope $p \geq 1$, `ranking(ss, tau, p)` devuelve los primeros $\min(p, |S_\tau|)$ elementos de $S_\tau = \{(i, j, s) \in ss \mid s \geq \tau\}$, ordenados de mayor a menor similitud $s$ y desempatando por menor $(i, j)$.
+
+### Demostración
+
+1. `ss.filter { case (_, _, sim) => sim >= umbral }` retiene exactamente el subconjunto $S_\tau$.
+2. `.sortBy { case (i, j, sim) => (-sim, i, j) }` ordena por orden lexicográfico sobre `Tuple3[Double, Int, Int]`: $-s_1 < -s_2 \iff s_1 > s_2$, y si $s_1 = s_2$ desempata por $i_1 < i_2$, luego $j_1 < j_2$. Sobre parejas $(i, j)$ sin duplicados esto define un orden total estricto único, independiente del orden de entrada.
+3. `.take(p)` toma el prefijo de tamaño $\min(p, |S_\tau|)$. $\square$
+
+## Punto 2.12: `detectarDirecto( )` *(Georsuans Sebastián Giraldo)* y `detectarConIndice( )` *(Cristian Daniel Martínez)*
+
+## Corrección de `detectarDirecto( )`
+
+Compone secuencialmente `huellas(c, k)`, `parejas(c.length)`, `similitudes(hs, ps)` y `ranking(ms, umbral, p)`. Por la corrección de cada componente, evalúa todas las $\binom{n}{2}$ parejas $(i, j)$ con $0 \leq i < j < n$ y entrega el ranking exacto.
+
+**Propiedad de equivalencia con el índice invertido ($\tau > 0$):** Si una pareja $(i, j)$ no aparece en `parejasCandidatas(indiceInvertido(hs))`, entonces no existe ningún fragmento $g \in H_k(d_i) \cap H_k(d_j)$, luego $|H_k(d_i) \cap H_k(d_j)| = 0 \implies J(H_k(d_i), H_k(d_j)) = 0$. Para todo umbral $\tau > 0$, ninguna pareja con similitud $0$ supera `filter(sim >= tau)`, y como `sortBy((-sim, i, j))` impone un orden total único, `detectarDirecto(c, k, tau, p) == detectarConIndice(c, k, tau, p)`.
 
 ## Corrección de `detectarConIndice( )`
 
@@ -297,160 +452,10 @@ Por tanto, la función realiza correctamente la composición del proceso, siempr
 
 La corrección de esta última función depende también de la implementación de `similitudes` y `ranking`, que no forman parte del código presentado.
 
-# Informe de corrección
 
-Fundamentos de Programación Funcional y Concurrente — Proyecto final: detección
-de similitud entre documentos.
+# Parte Paralela
 
-Aquí se argumenta que cada función hace lo que el enunciado pide, y se listan
-los casos de prueba propios. Cada sección dice quién la escribió. Las secciones
-de las funciones que no están aquí las completa el integrante que las
-implementó.
-
-Notación: para un vector $v$, $|v|$ es su largo, $v[i, j)$ es el subvector de
-las posiciones $i$ a $j - 1$, y $v \mathbin{+\!+} w$ es la concatenación. Un
-documento tiene $t$ palabras y los fragmentos son de $k$ palabras, con
-$k \geq 1$.
-
-## 1. `normalizar` 
-
-**Especificación.** Dado un texto $s$, `normalizar(s)` pasa $s$ a minúsculas,
-convierte en separador todo carácter que no sea letra o dígito, y devuelve el
-vector de las palabras no vacías, en el orden en que aparecen.
-
-Esta función no es recursiva ni iterativa: es la composición de cuatro
-operaciones sobre colecciones, y se argumenta una por una.
-
-```scala
-texto.toLowerCase.map(c => if (c.isLetterOrDigit) c else ' ')
-  .split(' ')
-  .filter(_.nonEmpty)
-  .toVector
-```
-
-1. `toLowerCase` pasa el texto a minúsculas. Es la primera operación del
-   enunciado.
-2. `map(c => if (c.isLetterOrDigit) c else ' ')` produce una cadena del mismo
-   largo en la que cada posición es una letra, un dígito o un espacio. Cada
-   carácter que no era letra o dígito pasó a ser un separador, y los demás
-   quedaron igual.
-3. `split(' ')` corta la cadena en cada espacio. Cada pieza es una tira de
-   caracteres sin espacios, es decir, formada solo por letras y dígitos. Las
-   piezas salen en el orden de la cadena. Dos separadores seguidos, o uno al
-   comienzo, dejan piezas vacías en el resultado.
-4. `filter(_.nonEmpty)` elimina esas piezas vacías y conserva el orden de las
-   demás.
-5. `toVector` convierte el arreglo en `Vector`.
-
-**Conclusión.** Cada elemento del resultado es una tira no vacía de letras y
-dígitos en minúscula, delimitada por separadores o por los extremos del texto,
-es decir, una palabra. Las palabras salen en el orden del texto y no falta
-ninguna: toda tira maximal de letras y dígitos queda entre dos cortes de
-`split`. Así el resultado es el que pide la especificación.
-
-Casos límite:
-
-- Texto vacío: no hay ninguna pieza no vacía, y el resultado es `Vector()`.
-- Solo signos: el paso 2 produce solo espacios, no queda ninguna palabra, y el
-  resultado es `Vector()`.
-
-## 2. `fragmentos` 
-
-**Especificación.** Sea $ts$ un vector de $t$ palabras. `fragmentos(ts, k)` son
-las ventanas de $k$ palabras consecutivas, en el orden en que aparecen:
-
-```math
-F(ts, k) = \langle\, ts[i, i + k) \;\mid\; 0 \leq i \leq t - k \,\rangle
-```
-
-El vector tiene $\max(t - k + 1,\, 0)$ elementos, y es vacío si $t < k$.
-
-```scala
-def fragmentos(ts: Vector[String], k: Int): Vector[Fragmento] = {
-  @scala.annotation.tailrec
-  def aux(resto: Vector[String], acc: Vector[Fragmento]): Vector[Fragmento] = {
-    if (resto.isEmpty || resto.length < k) acc
-    else aux(resto.tail, acc :+ resto.take(k))
-  }
-  aux(ts, Vector())
-}
-```
-
-`aux` es recursiva de cola, es decir, un proceso iterativo. Se aplica la forma
-de argumento para programas iterativos.
-
-**Estado.** $s = (resto, acc)$.
-
-**Estado inicial.** $s_0 = (ts, \text{Vector}())$.
-
-**Estado final.** $(resto, acc)$ es final si $|resto| < k$ (con $k \geq 1$,
-`resto.isEmpty` implica esto, así que esa parte de la condición es redundante).
-
-**Invariante.** Sea $d = t - |resto|$ el número de palabras que ya se dejaron
-atrás. Entonces:
-
-```math
-\text{Inv}(resto, acc) \equiv 0 \leq d \land resto = ts[d, t) \land acc = \langle\, ts[i, i + k) \mid 0 \leq i < d \,\rangle
-```
-
-**Transformación.** Si $|resto| \geq k$:
-$\text{transformar}(resto, acc) = (resto.\text{tail},\; acc \mathbin{:+} resto.\text{take}(k))$.
-
-**1. $\text{Inv}(s_0)$.** Con $resto = ts$ se tiene $d = 0$, $resto = ts[0, t)$, y
-$acc$ es vacío, que es el vector de ventanas con $0 \leq i < 0$.
-
-**2. La transformación conserva la invariante.** Sea $(resto, acc)$ un estado
-no final que cumple $\text{Inv}$ con $d$, y por tanto $|resto| \geq k$.
-
-- Como $resto = ts[d, t)$, se tiene $resto.\text{tail} = ts[d + 1, t)$. El nuevo
-  estado tiene $d' = d + 1$, y la primera parte de la invariante se cumple.
-- Como $|resto| \geq k$, `resto.take(k)` $= ts[d, d + k)$. El nuevo acumulado
-  es $\langle ts[i, i+k) \mid 0 \leq i < d \rangle \mathbin{:+} ts[d, d+k)$,
-  que es $\langle ts[i, i+k) \mid 0 \leq i < d + 1 \rangle$.
-
-Entonces $\text{Inv}$ vale con $d' = d + 1$.
-
-**3. $\text{Inv}(s_f) \rightarrow \text{respuesta}(s_f) == F(ts, k)$.** En un
-estado final $|resto| < k$, es decir, $t - d < k$, de donde $d > t - k$.
-
-- Si $t \geq k$: todos los estados anteriores tenían $|resto| \geq k$, así que
-  el estado final es el primero con $d > t - k$, que es $d = t - k + 1$. El
-  acumulado tiene las ventanas con $0 \leq i < t - k + 1$, es decir,
-  $0 \leq i \leq t - k$: es $F(ts, k)$.
-- Si $t < k$: el estado inicial ya es final con $d = 0$, y el acumulado es
-  vacío, que es $F(ts, k)$.
-
-**4. Terminación.** En cada paso $|resto|$ baja en 1, y la ejecución se detiene
-cuando $|resto| < k$. Esto ocurre después de $\max(t - k + 1, 0)$ pasos.
-
-Entonces `fragmentos(ts, k)` $=$ `aux(ts, Vector())` $= F(ts, k)$.
-
-Nota: con $k \leq 0$ la condición $|resto| < k$ nunca se cumple, y la ejecución
-termina solo por `resto.isEmpty`. Ese caso está fuera de la especificación, y
-la argumentación supone $k \geq 1$.
-
-## 3. Propiedad de la huella: no supera $t - k + 1$ fragmentos 
-
-**Propiedad.** Para un documento de $t$ palabras, `huella(d, k)` tiene a lo
-sumo $\max(t - k + 1, 0)$ elementos.
-
-**Argumento.** `huella(d, k)` es `fragmentos(palabras(d), k).toSet`. Por la
-sección 2, el vector tiene exactamente $\max(t - k + 1, 0)$ elementos. Un
-conjunto construido desde un vector tiene a lo sumo tantos elementos como el
-vector, porque cada elemento del conjunto sale de al menos una posición del
-vector y las posiciones repetidas se funden en una. Entonces:
-
-```math
-|\text{huella}(d, k)| \leq |\text{fragmentos}(ts, k)| = \max(t - k + 1,\, 0)
-```
-
-**Cuándo hay igualdad.** La igualdad se da si y solo si no hay dos ventanas
-iguales. Por ejemplo, `Vector("a", "b", "a", "b", "a")` con $k = 2$ tiene
-$t - k + 1 = 4$ ventanas, pero solo dos distintas: $[a, b]$ y $[b, a]$. El
-caso `huella: sin repetidos, tamaño t-k+1` de las pruebas muestra el caso de
-igualdad.
-
-## 4. `huellasPar` 
+## Punto 3.1: `huellasPar( )` *(Dilan Yassefh García y Juan José García)*
 
 **Especificación.** `huellasPar(c, k)` $=$ `huellas(c, k)`, para todo corpus
 $c$ y todo $k$.
@@ -491,7 +496,7 @@ Casos límite: con $n = 0$ ambas mitades son vacías y el resultado es
 `Vector()`. Con $n = 1$, $m = 0$, la mitad izquierda es vacía y la derecha
 tiene el único documento; el resultado sigue siendo una huella.
 
-## 5. `similitudesPar` 
+## Punto 3.2: `similitudesPar( )` *(Dilan Yassefh García)*
 
 **Especificación.** `similitudesPar(hs, ps, corte)` $=$ `similitudes(hs, ps)`
 para todo vector de huellas `hs`, todo vector de parejas `ps` y todo `corte`.
@@ -558,13 +563,23 @@ estrictamente, como se vio en el caso de inducción. La condición
 negativo: sin ella, con `ps` vacío y `corte` $< 0$ se llamaría una y otra vez
 con otro vector vacío.
 
-## 6. Casos de prueba propios
+## Punto 3.3: `fusionar( )` *(Juan José García López)* e `IndiceInvertidoPar( )` *(Cristian Daniel Martínez)*
 
-Las pruebas de contrato de `SimilitudTest` y `SimilitudParTest` no se
-modificaron; los casos que siguen son distintos de ellas. Son cinco por función.
-Los casos de `normalizar`, `fragmentos` y `huella` están en `SimilitudTest.scala`,
-y los de `huellasPar` y `similitudesPar` están al final de
-`SimilitudParTest.scala`. Todos son de DilanG26.
+## Punto 3.4: `detectarDirectoPar( )` *(Georsuans Sebastián Giraldo)* y `detectarConIndicePar( )` *(Juan José García López)*
+
+### Corrección de `detectarDirectoPar()`
+
+Por los puntos 3.1 y 3.2, `huellasPar(c, k) == huellas(c, k)` y `similitudesPar(hs, ps, corte) == similitudes(hs, ps)` para cualquier `corte`. Por transparencia referencial (modelo de sustitución), sustituir ambas funciones en `detectarDirectoPar` produce exactamente el mismo vector de salida que `detectarDirecto`. $\square$
+
+
+# Casos de prueba propios
+
+Las pruebas de contrato de `SimilitudTest` y `SimilitudParTest` no se modificaron; los casos que siguen son distintos de ellas. Son cinco por función.
+Los casos de la parte secuencial están en `SimilitudTest.scala`, y los de la parte paralela están al final de `SimilitudParTest.scala`.
+
+## Similitud - Secuencial
+
+Se incluyen 5 pruebas propias para `similitudes`, 5 para `ranking` y 5 para `detectarDirecto` (además de 5 de contraste con `detectarConIndice`).
 
 ### `normalizar`
 
@@ -596,6 +611,8 @@ y los de `huellasPar` y `similitudesPar` están al final de
 | $k = 1$ | `a b a`, $k = 1$ | `Set([a], [b])` |
 | El orden y las repeticiones no cambian el conjunto | `a b c a b c` y `a b c a b c a b`, $k = 2$ | el mismo conjunto de tres fragmentos |
 
+## Similitud - Paralela
+
 ### `huellasPar`
 
 | Caso | Qué comprueba |
@@ -618,36 +635,7 @@ y los de `huellasPar` y `similitudesPar` están al final de
 
 ---
 
-## 7. `similitudes`, `ranking`, `detectarDirecto` y `detectarDirectoPar` *(Georsuans Sebastián Giraldo)*
-
-### 7.1. Corrección de `similitudes`
-
-**Especificación.** Dados $hs = \langle H_0, \ldots, H_{n-1} \rangle$ y $ps = \langle (i_0, j_0), \ldots, (i_{m-1}, j_{m-1}) \rangle$ con $0 \leq i_r, j_r < n$:
-
-```math
-\text{similitudes}(hs, ps) = \langle\, (i_r, j_r, J(H_{i_r}, H_{j_r})) \;\mid\; 0 \leq r < m \,\rangle
-```
-
-**Demostración.** `ps.map { case (i, j) => (i, j, jaccard(hs(i), hs(j))) }` aplica `Vector.map` con una función pura sobre cada elemento de $ps$. Por definición de `map`, el vector resultante tiene longitud $|ps| = m$ y en cada posición $r \in [0, m)$ contiene $(i_r, j_r, \text{jaccard}(hs(i_r), hs(j_r))) = (i_r, j_r, J(H_{i_r}, H_{j_r}))$. $\square$
-
-### 7.2. Corrección de `ranking`
-
-**Especificación.** Dados un vector de mediciones $ss$, un umbral $\tau \in [0, 1]$ y un tope $p \geq 1$, `ranking(ss, tau, p)` devuelve los primeros $\min(p, |S_\tau|)$ elementos de $S_\tau = \{(i, j, s) \in ss \mid s \geq \tau\}$, ordenados de mayor a menor similitud $s$ y desempatando por menor $(i, j)$.
-
-**Demostración.**
-1. `ss.filter { case (_, _, sim) => sim >= umbral }` retiene exactamente el subconjunto $S_\tau$.
-2. `.sortBy { case (i, j, sim) => (-sim, i, j) }` ordena por orden lexicográfico sobre `Tuple3[Double, Int, Int]`: $-s_1 < -s_2 \iff s_1 > s_2$, y si $s_1 = s_2$ desempata por $i_1 < i_2$, luego $j_1 < j_2$. Sobre parejas $(i, j)$ sin duplicados esto define un orden total estricto único, independiente del orden de entrada.
-3. `.take(p)` toma el prefijo de tamaño $\min(p, |S_\tau|)$. $\square$
-
-### 7.3. Corrección de `detectarDirecto`, propiedad de equivalencia y `detectarDirectoPar`
-
-- **`detectarDirecto`:** compone secuencialmente `huellas(c, k)`, `parejas(c.length)`, `similitudes(hs, ps)` y `ranking(ms, umbral, p)`. Por la corrección de cada componente, evalúa todas las $\binom{n}{2}$ parejas $(i, j)$ con $0 \leq i < j < n$ y entrega el ranking exacto.
-- **Propiedad de equivalencia con el índice invertido ($\tau > 0$):** Si una pareja $(i, j)$ no aparece en `parejasCandidatas(indiceInvertido(hs))`, entonces no existe ningún fragmento $g \in H_k(d_i) \cap H_k(d_j)$, luego $|H_k(d_i) \cap H_k(d_j)| = 0 \implies J(H_k(d_i), H_k(d_j)) = 0$. Para todo umbral $\tau > 0$, ninguna pareja con similitud $0$ supera `filter(sim >= tau)`, y como `sortBy((-sim, i, j))` impone un orden total único, `detectarDirecto(c, k, tau, p) == detectarConIndice(c, k, tau, p)`.
-- **`detectarDirectoPar`:** por las secciones 4 y 5, `huellasPar(c, k) == huellas(c, k)` y `similitudesPar(hs, ps, corte) == similitudes(hs, ps)` para cualquier `corte`. Por transparencia referencial (modelo de sustitución), sustituir ambas funciones en `detectarDirectoPar` produce exactamente el mismo vector de salida que `detectarDirecto`. $\square$
-
-### 7.4. Casos de prueba propios (`similitudes`, `ranking`, `detectarDirecto` y `detectarDirectoPar`)
-
-En `SimilitudTest.scala` se incluyen 5 pruebas propias para `similitudes`, 5 para `ranking` y 5 para `detectarDirecto` (además de 5 de contraste con `detectarConIndice`). En `SimilitudParTest.scala` se incluyen los 5 casos propios de `detectarDirectoPar`:
+### `detectarDirectoPar`
 
 | Caso (`detectarDirectoPar`) | Qué comprueba |
 |---|---|
@@ -656,9 +644,3 @@ En `SimilitudTest.scala` se incluyen 5 pruebas propias para `similitudes`, 5 par
 | 3. Desempate y tope `p` | Ante 4 copias idénticas, desempata por `(0,1), (0,2), (0,3)` y trunca a `p = 3` |
 | 4. Umbral estricto `1.0` | Solo conserva documentos con huellas idénticas ($J = 1.0$) |
 | 5. Copia parcial en primer lugar | Ubica la pareja copiada `(0, 6)` en cabeza del ranking y coincide con `detectarDirecto` |
-
----
-
-## 8. Pendiente por completar
-
-Quedan pendientes las secciones correspondientes a `fusionar`, `indiceInvertidoPar` y `detectarConIndicePar` (junto con sus casos de prueba propios en `SimilitudParTest.scala`) por parte del integrante encargado de dichas funciones.
