@@ -213,7 +213,7 @@ sequenceDiagram
 ```scala
 def jaccard(h1: Huella, h2: Huella): Double = {
   (h1,h2) match{
-    case (set1, set2) if set1.head.isEmpty && set2.head.isEmpty => 0.0
+    case (set1, set2) if (set1.isEmpty || set2.isEmpty) || (set1.head.isEmpty && set2.head.isEmpty) => 0.0
     case (set1, set2) => (set1 intersect set2).size.toDouble / (set1 union set2).size
   }
 }
@@ -221,7 +221,7 @@ def jaccard(h1: Huella, h2: Huella): Double = {
 
 La función `jaccard` recibe dos huellas y calcula su índice de Jaccard, que corresponde al tamaño de la intersección dividido entre el tamaño de la unión.
 
-Primero comprueba si las dos huellas cumplen la condición de vacías. Si se cumple, devuelve `0.0` para evitar una división por cero.
+Primero comprueba si las dos huellas o sus fragmentos cumplen la condición de vacías. Si se cumple, devuelve `0.0` para evitar errores por metodos incompatibles y una división por cero respectivamente.
 
 Si no se cumple, calcula la intersección y la unión de ambas huellas. Después divide el tamaño de la intersección entre el tamaño de la unión, convirtiendo el numerador a `Double` para obtener un resultado decimal.
 
@@ -236,8 +236,9 @@ Recibe dos parámetros:
 
 * Se reciben las dos huellas `h1` y `h2`.
 * Se utiliza `match` para evaluar ambas huellas.
-* Se comprueba la condición `set1.head.isEmpty && set2.head.isEmpty`.
-* Si se cumple, se devuelve `0.0`.
+* Comprueba si alguna de las dos huellas está vacía mediante `isEmpty`.
+* Si ambas huellas no están vacías, comprueba si el primer fragmento de cada una está vacío mediante `head.isEmpty`.
+* Si se cumplen estas condiciones, se devuelve `0.0`.
 * Si no se cumple, se calcula la intersección mediante `intersect`.
 * Se calcula la unión mediante `union`.
 * Se divide el tamaño de la intersección entre el tamaño de la unión.
@@ -251,15 +252,19 @@ sequenceDiagram
     participant J as jaccard
 
     U->>J: jaccard(h1, h2)
-    J->>J: Comprobar set1.head.isEmpty y set2.head.isEmpty
+    J->>J: Comprobar si alguna huella está vacía
 
-    alt Ambos primeros elementos están vacíos
+    alt Alguna huella está vacía
         J-->>U: 0.0
-    else En otro caso
-        J->>J: Calcular intersección
-        J->>J: Calcular unión
-        J->>J: Dividir tamaños
-        J-->>U: Resultado Double
+    else Ambas huellas contienen elementos
+        J->>J: Comprobar si ambos primeros fragmentos están vacíos
+        alt Ambos primeros fragmentos están vacíos
+            J-->>U: 0.0
+        else Ninguno de los casos anteriores
+            J->>J: Calcular intersección
+            J->>J: Calcular unión
+            J->>J: Dividir tamaños
+            J-->>U: Resultado Double
     end
 ```
 
